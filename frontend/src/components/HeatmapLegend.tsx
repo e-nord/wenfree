@@ -1,17 +1,44 @@
-export default function HeatmapLegend() {
+import { Check, Star } from 'lucide-react';
+
+interface HeatmapLegendProps {
+    totalParticipants: number;
+    showMine: boolean;
+}
+
+const STEPS = ['0', '1', '2', '3', '4'] as const;
+
+export default function HeatmapLegend({ totalParticipants, showMine }: HeatmapLegendProps) {
     return (
-        <div className="flex items-center justify-end gap-2 text-xs font-medium text-slate-500 mt-4 px-2">
-            <span>0 / {0}</span>
-            <div className="flex gap-1 h-3 drop-shadow-sm">
-                <div className="w-4 bg-slate-100 rounded-sm"></div>
-                <div className="w-4 bg-brand-50 rounded-sm"></div>
-                <div className="w-4 bg-brand-100 rounded-sm"></div>
-                <div className="w-4 bg-brand-200 rounded-sm"></div>
-                <div className="w-4 bg-brand-300 rounded-sm"></div>
-                <div className="w-4 bg-brand-400 rounded-sm"></div>
-                <div className="w-4 bg-brand-500 rounded-sm"></div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-1 text-xs text-muted">
+            <div className="flex items-center gap-2">
+                <span>Fewer free</span>
+                <span aria-hidden="true" className="flex gap-0.5">
+                    {STEPS.map(l => (
+                        <span key={l} data-level={l} className="heat h-3.5 w-4 rounded-[4px] border border-line" />
+                    ))}
+                </span>
+                <span>More</span>
             </div>
-            <span>All</span>
+            {totalParticipants >= 2 && (
+                <div className="flex items-center gap-1.5">
+                    <span
+                        aria-hidden="true"
+                        data-level="full"
+                        className="heat flex h-4 w-5 items-center justify-center rounded-[4px]"
+                    >
+                        <Star size={10} className="fill-current" />
+                    </span>
+                    <span>All {totalParticipants} free</span>
+                </div>
+            )}
+            {showMine && (
+                <div className="flex items-center gap-1.5">
+                    <span aria-hidden="true" className="flex h-4 w-4 items-center justify-center rounded-full bg-ink text-paper">
+                        <Check size={10} strokeWidth={3.5} />
+                    </span>
+                    <span>You're free</span>
+                </div>
+            )}
         </div>
     );
 }

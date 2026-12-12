@@ -1,51 +1,144 @@
 @import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque/wght.css";
 
-@theme {
-  --color-brand-50: #f0fdfa;
-  --color-brand-100: #ccfbf1;
-  --color-brand-200: #99f6e4;
-  --color-brand-300: #5eead4;
-  --color-brand-400: #2dd4bf;
-  --color-brand-500: #14b8a6;
-  --color-brand-600: #0d9488;
-  --color-brand-700: #0f766e;
-  --color-brand-800: #115e59;
-  --color-brand-900: #134e4a;
+/*
+ * Design tokens. Every color the UI uses is a CSS variable so light and dark
+ * mode swap in one place. Heat levels 1-4 are a single cobalt ramp; "everyone
+ * free" (heat-full) breaks to marigold so the best days pop, and is always
+ * paired with a star icon so it never relies on color alone.
+ */
+:root {
+  color-scheme: light dark;
 
-  --color-slate-850: #162032;
+  --paper: #f3f5fa;
+  --surface: #ffffff;
+  --surface-2: #eceff7;
+  --line: #d9deec;
+  --ink: #161a33;
+  --muted: #5a6080;
+  --accent: #2f4bd0;
+  --accent-ink: #ffffff;
+  --accent-soft: #e4eaff;
+  --ring: #2f4bd0;
+  --danger: #b42318;
+  --danger-soft: #fdecea;
+  --ok: #157f3c;
 
-  --animate-fade-in: fadeIn 0.3s ease-out;
-  --animate-slide-up: slideUp 0.4s ease-out;
+  --heat-0: #ffffff;
+  --heat-1: #e4eaff;
+  --heat-2: #c3d0ff;
+  --heat-3: #8fa6fa;
+  --heat-4: #3553d6;
+  --heat-full: #ffc53d;
+  --on-heat-1: #161a33;
+  --on-heat-2: #161a33;
+  --on-heat-3: #161a33;
+  --on-heat-4: #ffffff;
+  --on-heat-full: #161a33;
+}
 
-  @keyframes fadeIn {
-    0% {
-      opacity: 0;
-    }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0f1220;
+    --surface: #181c2e;
+    --surface-2: #22273d;
+    --line: #2e3450;
+    --ink: #e8ebf7;
+    --muted: #a3a9c7;
+    --accent: #8fa6fa;
+    --accent-ink: #0f1220;
+    --accent-soft: #1e2850;
+    --ring: #a9bbff;
+    --danger: #ff8a80;
+    --danger-soft: #3a1a1d;
+    --ok: #5fd38d;
 
-    100% {
-      opacity: 1;
-    }
+    --heat-0: #181c2e;
+    --heat-1: #1e2850;
+    --heat-2: #2a3b85;
+    --heat-3: #6f8bf5;
+    --heat-4: #a9bbff;
+    --heat-full: #ffc53d;
+    --on-heat-1: #e8ebf7;
+    --on-heat-2: #e8ebf7;
+    --on-heat-3: #0f1220;
+    --on-heat-4: #0f1220;
+    --on-heat-full: #0f1220;
   }
+}
 
-  @keyframes slideUp {
-    0% {
-      transform: translateY(10px);
-      opacity: 0;
-    }
+@theme inline {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
 
-    100% {
-      transform: translateY(0);
-      opacity: 1;
-    }
-  }
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-ring: var(--ring);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-ok: var(--ok);
+  --color-heat-full: var(--heat-full);
 }
 
 @layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
-    @apply bg-slate-50 text-slate-900 font-sans antialiased selection:bg-brand-500 selection:text-white;
+    @apply bg-paper text-ink font-sans antialiased;
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--ring);
+    outline-offset: 2px;
   }
 }
 
-.glass-panel {
-  @apply bg-white/80 backdrop-blur-md border border-white/20 shadow-xl rounded-2xl;
+@utility font-display {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
+/* Heat levels are applied via data attribute to keep the cell markup small. */
+.heat[data-level="0"] { background: var(--heat-0); color: var(--ink); }
+.heat[data-level="1"] { background: var(--heat-1); color: var(--on-heat-1); }
+.heat[data-level="2"] { background: var(--heat-2); color: var(--on-heat-2); }
+.heat[data-level="3"] { background: var(--heat-3); color: var(--on-heat-3); }
+.heat[data-level="4"] { background: var(--heat-4); color: var(--on-heat-4); }
+.heat[data-level="full"] { background: var(--heat-full); color: var(--on-heat-full); }
+
+@keyframes pop {
+  0% { transform: scale(0.92); }
+  60% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+
+@keyframes rise {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .anim-pop { animation: pop 180ms ease-out; }
+  .anim-rise { animation: rise 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .anim-pulse { animation: pulse-dot 2s ease-in-out infinite; }
 }

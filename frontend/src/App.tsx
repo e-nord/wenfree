@@ -14,15 +14,24 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
   render() {
     if (this.state.hasError) {
       return (
-        <div style={{ color: 'red', padding: '20px' }}>
-          <h1>Something went wrong.</h1>
+        <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 pb-24">
+          <h1 className="font-display text-3xl font-extrabold tracking-tight">Something broke on this page</h1>
+          <p className="mt-2 text-muted">Reload to try again. Your saved days are safe.</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-6 min-h-11 self-start rounded-full bg-ink px-5 font-semibold text-paper hover:opacity-90"
+          >
+            Reload
+          </button>
           {import.meta.env.DEV && (
-            <>
-              <pre style={{ whiteSpace: 'pre-wrap' }}>{this.state.error?.toString()}</pre>
-              <pre style={{ whiteSpace: 'pre-wrap' }}>{this.state.error?.stack}</pre>
-            </>
+            <pre className="mt-6 overflow-auto whitespace-pre-wrap rounded-xl bg-surface-2 p-3 text-xs">
+              {this.state.error?.toString()}
+              {'\n'}
+              {this.state.error?.stack}
+            </pre>
           )}
-        </div>
+        </main>
       );
     }
     return this.props.children;

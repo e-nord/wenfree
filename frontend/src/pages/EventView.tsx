@@ -1,300 +1,487 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { useParams } from 'react-router-dom';
-import { fetchEventState, joinEvent, submitAvailability } from '../api';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { startOfMonth } from 'date-fns';
+import { Loader2, RotateCcw, WifiOff } from 'lucide-react';
+import clsx from 'clsx';
+import { ApiError, fetchEventState, joinEvent, submitAvailability } from '../api';
 import type { EventState } from '../api';
 import CalendarGrid from '../components/CalendarGrid';
 import ParticipantList from '../components/ParticipantList';
 import HeatmapLegend from '../components/HeatmapLegend';
-import { format } from 'date-fns';
-import { Loader2, Save, Rocket } from 'lucide-react';
+import DayDetail from '../components/DayDetail';
+import BestDays from '../components/BestDays';
+import ShareButton from '../components/ShareButton';
+import Wordmark from '../components/Wordmark';
+import { fromKey, toKey } from '../utils/date';
+
+type LoadError = 'not-found' | 'network' | null;
+type LiveStatus = 'connecting' | 'live' | 'reconnecting';
+
+const storageKey = (eventId: string) => `wenfree_participant_${eventId}`;
+
+const readStoredId = (eventId: string | undefined) => {
+    if (!eventId) return null;
+    try {
+        return localStorage.getItem(storageKey(eventId));
+    } catch {
+        return null;
+    }
+};
+
+const myDatesFrom = (data: EventState, participantId: string) =>
+    data.availability.filter(a => a.participant_id === participantId && a.available).map(a => a.date);
 
 export default function EventView() {
     const { eventId } = useParams<{ eventId: string }>();
     const [state, setState] = useState<EventState | null>(null);
-    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState<LoadError>(null);
+    const [live, setLive] = useState<LiveStatus>('connecting');
 
-    // Participant State
-    const [participantId, setParticipantId] = useState<string | null>(() =>
-        localStorage.getItem(`wenfree_participant_${eventId}`)
-    );
+    const [participantId, setParticipantId] = useState<string | null>(() => readStoredId(eventId));
+    const participantRef = useRef(participantId);
+    // Server selections are copied into local state once per participant; after
+    // that, local edits win until saved so live updates never clobber them.
+    const synced = useRef(false);
 
     const [joinName, setJoinName] = useState('');
     const [isJoining, setIsJoining] = useState(false);
+    const [joinError, setJoinError] = useState<string | null>(null);
 
-    // Availability State
     const [mySelections, setMySelections] = useState<Set<string>>(new Set());
     const [originalSelections, setOriginalSelections] = useState<Set<string>>(new Set());
     const [isSaving, setIsSaving] = useState(false);
+    const [saveError, setSaveError] = useState<string | null>(null);
+    const [justSaved, setJustSaved] = useState(false);
 
-    const loadState = async () => {
+    const [month, setMonth] = useState(() => startOfMonth(new Date()));
+    const [activeKey, setActiveKey] = useState<string | null>(null);
+
+    const applyState = useCallback((data: EventState) => {
+        setState(data);
+        setLoadError(null);
+        const pid = participantRef.current;
+        if (pid && !synced.current && data.participants.some(p => p.id === pid)) {
+            synced.current = true;
+            const mine = new Set(myDatesFrom(data, pid));
+            setOriginalSelections(mine);
+            setMySelections(new Set(mine));
+        }
+    }, []);
+
+    const loadState = useCallback(async () => {
         if (!eventId) return;
         try {
-            const data = await fetchEventState(eventId);
-            setState(data);
-
-            // If we are already a participant, sync our selections
-            if (participantId) {
-                const myDates = data.availability
-                    .filter(a => a.participant_id === participantId && a.available)
-                    .map(a => a.date);
-
-                // We only overwrite local if we haven't touched it, or if we want to force sync.
-                // For simplicity, we trust local state if it's dirty, otherwise sync.
-                // Actually, let's just sync it on first load.
-                setOriginalSelections(new Set(myDates));
-            }
+            applyState(await fetchEventState(eventId));
         } catch (e) {
             console.error(e);
-        } finally {
-            setLoading(false);
+            setLoadError(e instanceof ApiError && e.status === 404 ? 'not-found' : 'network');
         }
-    };
-
-    // Sync mySelections when originalSelections loads the first time
-    useEffect(() => {
-        if (participantId && mySelections.size === 0 && originalSelections.size > 0) {
-            setMySelections(new Set(originalSelections));
-        }
-    }, [originalSelections, participantId]);
+    }, [eventId, applyState]);
 
     useEffect(() => {
         if (!eventId) return;
-
-        loadState(); // Initial fetch
+        loadState();
 
         const es = new EventSource(`/wenfree/api/events/${eventId}/stream`);
-
+        es.onopen = () => setLive('live');
         es.onmessage = (event) => {
             try {
-                const data: EventState = JSON.parse(event.data);
-                setState(data);
-
-                if (participantId) {
-                    const myDates = data.availability
-                        .filter(a => a.participant_id === participantId && a.available)
-                        .map(a => a.date);
-
-                    setOriginalSelections(prev => prev.size === 0 ? new Set(myDates) : prev);
-                }
+                applyState(JSON.parse(event.data) as EventState);
+                setLive('live');
             } catch (err) {
-                console.error("Failed to parse SSE data", err);
+                console.error('Failed to parse SSE data', err);
             }
         };
-
-        es.addEventListener('error', (e) => {
-            console.error("SSE Error:", e);
-        });
-
-        return () => {
-            es.close();
+        es.onerror = (ev) => {
+            // The server sends a named "error" event with a body when the event
+            // doesn't exist; stop reconnecting in that case.
+            if (ev instanceof MessageEvent && ev.data) {
+                es.close();
+                setLoadError('not-found');
+                return;
+            }
+            setLive('reconnecting');
         };
-    }, [eventId, participantId]);
+        return () => es.close();
+    }, [eventId, loadState, applyState]);
+
+    useEffect(() => {
+        document.title = state?.name ? `${state.name} | wenfree` : 'wenfree';
+        return () => { document.title = 'wenfree'; };
+    }, [state?.name]);
+
+    // A stored id that the server doesn't know (e.g. the event was reset) means
+    // this browser hasn't really joined; show the join form again.
+    const me = state?.participants.find(p => p.id === participantId) ?? null;
+    const joined = Boolean(me);
 
     const handleJoin = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!joinName.trim() || !eventId) return;
+        const name = joinName.trim();
+        if (!name || !eventId) return;
         setIsJoining(true);
+        setJoinError(null);
         try {
-            const res = await joinEvent(eventId, joinName);
-            localStorage.setItem(`wenfree_participant_${eventId}`, res.id);
+            const res = await joinEvent(eventId, name);
+            try {
+                localStorage.setItem(storageKey(eventId), res.id);
+            } catch {
+                // private mode: still works for this visit
+            }
+            participantRef.current = res.id;
+            synced.current = false;
             setParticipantId(res.id);
             await loadState();
         } catch (err) {
             console.error(err);
-            alert('Failed to join event.');
+            setJoinError(
+                err instanceof ApiError && err.status === 0
+                    ? "Couldn't reach the server. Check your connection and try again."
+                    : "Couldn't add your name. Try again in a moment."
+            );
         } finally {
             setIsJoining(false);
         }
     };
 
-    const handleToggleDay = (date: Date) => {
-        if (!participantId) return; // Can't select if not joined
-        const dateStr = format(date, 'yyyy-MM-dd');
+    const setDay = useCallback((key: string, available: boolean) => {
+        setJustSaved(false);
         setMySelections(prev => {
+            if (prev.has(key) === available) return prev;
             const next = new Set(prev);
-            if (next.has(dateStr)) next.delete(dateStr);
-            else next.add(dateStr);
+            if (available) next.add(key);
+            else next.delete(key);
             return next;
         });
-    };
+    }, []);
 
     const handleSave = async () => {
         if (!eventId || !participantId) return;
         setIsSaving(true);
+        setSaveError(null);
 
-        // Compute diffs
-        const updates: { date: string, available: boolean }[] = [];
-
-        // Add all current selections as true
-        mySelections.forEach(date => {
-            updates.push({ date, available: true });
-        });
-
-        // Which ones were removed?
+        const updates: { date: string; available: boolean }[] = [];
+        mySelections.forEach(date => updates.push({ date, available: true }));
         originalSelections.forEach(date => {
-            if (!mySelections.has(date)) {
-                updates.push({ date, available: false });
-            }
+            if (!mySelections.has(date)) updates.push({ date, available: false });
         });
 
         try {
             await submitAvailability(eventId, participantId, updates);
             setOriginalSelections(new Set(mySelections));
+            setJustSaved(true);
             await loadState();
         } catch (e) {
             console.error(e);
-            alert('Failed to save availability');
+            setSaveError("Couldn't save. Your picks are still here; try again.");
         } finally {
             setIsSaving(false);
         }
     };
 
-    // Derived state for the heatmap: date -> list of participant names
+    const handleUndo = () => {
+        setMySelections(new Set(originalSelections));
+        setSaveError(null);
+    };
+
+    useEffect(() => {
+        if (!justSaved) return;
+        const t = window.setTimeout(() => setJustSaved(false), 2500);
+        return () => window.clearTimeout(t);
+    }, [justSaved]);
+
+    // date -> ids of people free that day, with my unsaved picks applied.
     const availabilityMap = useMemo(() => {
         const map: Record<string, string[]> = {};
         if (!state) return map;
-
-        // Map of participant IDs to Names for quick lookup
-        const nameLookup = state.participants.reduce((acc, p) => {
-            acc[p.id] = p.display_name;
-            return acc;
-        }, {} as Record<string, string>);
-
+        const known = new Set(state.participants.map(p => p.id));
+        const add = (date: string, id: string) => {
+            const ids = (map[date] ??= []);
+            if (!ids.includes(id)) ids.push(id);
+        };
         state.availability.forEach(a => {
-            if (a.available) {
-                // If it's my own availability, skip it here - we'll add the optimistic version below
-                if (a.participant_id === participantId) return;
-
-                const name = nameLookup[a.participant_id] || "Unknown";
-                if (!map[a.date]) map[a.date] = [];
-                map[a.date].push(name);
-            }
+            if (!a.available || !known.has(a.participant_id)) return;
+            if (joined && a.participant_id === participantId) return;
+            add(a.date, a.participant_id);
         });
-
-        // Add local optimistic selections (current user)
-        const myName = participantId ? nameLookup[participantId] : null;
-        if (myName) {
-            mySelections.forEach(date => {
-                if (!map[date]) map[date] = [];
-                if (!map[date].includes(myName)) {
-                    map[date].push(myName);
-                }
-            });
-        }
-
+        if (joined && participantId) mySelections.forEach(date => add(date, participantId));
         return map;
-    }, [state, mySelections, participantId]);
+    }, [state, mySelections, participantId, joined]);
 
-    const hasChanges = mySelections.size !== originalSelections.size ||
-        ![...mySelections].every(x => originalSelections.has(x));
+    const todayKey = toKey(new Date());
+    const total = state?.participants.length ?? 0;
 
-    // Update document title based on event name
+    const bestDays = useMemo(() => Object.entries(availabilityMap)
+        .filter(([key, ids]) => key >= todayKey && ids.length > 0)
+        .map(([key, ids]) => ({ key, count: ids.length }))
+        .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
+        .slice(0, 4), [availabilityMap, todayKey]);
+
+    const dayCounts = useMemo(() => {
+        const counts: Record<string, number> = {};
+        Object.entries(availabilityMap).forEach(([key, ids]) => {
+            if (key < todayKey) return;
+            ids.forEach(id => { counts[id] = (counts[id] ?? 0) + 1; });
+        });
+        return counts;
+    }, [availabilityMap, todayKey]);
+
+    const changeCount = useMemo(() => {
+        let n = 0;
+        mySelections.forEach(d => { if (!originalSelections.has(d)) n++; });
+        originalSelections.forEach(d => { if (!mySelections.has(d)) n++; });
+        return n;
+    }, [mySelections, originalSelections]);
+    const hasChanges = changeCount > 0;
+
+    // Warn before leaving with unsaved picks.
     useEffect(() => {
-        if (state?.name) {
-            document.title = `${state.name} | WenFree`;
-        } else {
-            document.title = 'WenFree';
-        }
-    }, [state?.name]);
+        if (!hasChanges) return;
+        const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => window.removeEventListener('beforeunload', onBeforeUnload);
+    }, [hasChanges]);
 
-    if (loading && !state) {
-        return (
-            <div className="min-h-screen flex items-center justify-center bg-slate-50">
-                <Loader2 className="animate-spin text-brand-500" size={48} />
-            </div>
-        );
+    const pickDay = useCallback((key: string) => {
+        setActiveKey(key);
+        setMonth(startOfMonth(fromKey(key)));
+    }, []);
+
+    if (loadError && !state) {
+        return <StatusScreen kind={loadError} onRetry={loadState} />;
     }
 
     if (!state) {
-        return (
-            <div className="min-h-screen flex items-center justify-center bg-slate-50">
-                <h2 className="text-2xl text-slate-500 font-bold">Event not found</h2>
-            </div>
-        );
+        return <LoadingScreen />;
     }
 
+    const shareUrl = window.location.href;
+    const showBar = joined && (hasChanges || justSaved || isSaving);
+
     return (
-        <div className="min-h-screen bg-slate-50 relative pb-32">
-            {/* Header */}
-            <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
-                <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
-                    <div>
-                        <h1 className="text-2xl font-extrabold text-slate-800 tracking-tight">
-                            {state.name}
-                        </h1>
-                        <p className="text-sm font-medium text-slate-500 mt-1 flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                            Live Updates
-                        </p>
-                    </div>
+        <div className={clsx('min-h-dvh', showBar ? 'pb-32' : 'pb-12')}>
+            <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
+                <Wordmark />
+                <div className="hidden sm:block">
+                    <ShareButton url={shareUrl} title={state.name} emphasis={joined ? 'primary' : 'secondary'} />
                 </div>
             </header>
 
-            {/* Main Content */}
-            <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 relative">
-                <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-
-                    <div className="lg:col-span-3">
-                        <CalendarGrid
-                            mySelections={mySelections}
-                            availabilityMap={availabilityMap}
-                            maxParticipants={state.participants.length}
-                            onToggleDay={handleToggleDay}
-                        />
-                        <div className="flex justify-between items-center px-2 mt-2">
-                            <HeatmapLegend />
-
-                            {hasChanges && (
-                                <button
-                                    onClick={handleSave}
-                                    disabled={isSaving}
-                                    className="animate-fade-in flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-6 py-3 rounded-xl font-bold hover:shadow-lg transition-all active:scale-95 z-40"
-                                >
-                                    {isSaving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-                                    Save Availability
-                                </button>
-                            )}
-                        </div>
+            <main className="mx-auto max-w-6xl px-4 sm:px-6">
+                <div className="mt-6 mb-5 sm:mt-8 sm:mb-7">
+                    <h1 className="font-display text-3xl font-extrabold leading-[1.05] tracking-tight text-balance break-words sm:text-5xl">
+                        {state.name}
+                    </h1>
+                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+                        <span className="flex items-center gap-1.5">
+                            <span
+                                aria-hidden="true"
+                                className={clsx(
+                                    'h-2 w-2 rounded-full',
+                                    live === 'live' ? 'anim-pulse bg-ok' : 'bg-muted'
+                                )}
+                            />
+                            {live === 'live' ? 'Live' : live === 'connecting' ? 'Connecting' : 'Reconnecting'}
+                        </span>
+                        <span>
+                            {total === 0 ? 'No one has joined yet' : `${total} ${total === 1 ? 'person' : 'people'}`}
+                        </span>
                     </div>
-
-                    <div className="lg:col-span-1">
-                        <ParticipantList participants={state.participants} />
+                    <div className="mt-4 sm:hidden">
+                        <ShareButton url={shareUrl} title={state.name} variant="wide" emphasis={joined ? 'primary' : 'secondary'} />
                     </div>
-
                 </div>
 
-                {/* Join Overlay (only visible if not joined) */}
-                {!participantId && (
-                    <div className="absolute inset-0 z-20 backdrop-blur-sm bg-white/40 flex items-start justify-center pt-[15vh]">
-                        <form onSubmit={handleJoin} className="bg-white p-8 rounded-2xl shadow-2xl border border-slate-100 max-w-sm w-full animate-slide-up transform -translate-y-8">
-                            <div className="w-16 h-16 bg-brand-100 text-brand-500 rounded-2xl flex items-center justify-center mb-6">
-                                <Rocket size={32} />
-                            </div>
-                            <h2 className="text-2xl font-bold text-slate-800 mb-2">Join the group</h2>
-                            <p className="text-slate-500 font-medium mb-6">Enter your name to start picking your available days.</p>
-
+                {joined ? (
+                    <p className="mb-4 text-sm text-muted">
+                        You're marking days as <strong className="font-semibold text-ink">{me?.display_name}</strong>.
+                        {' '}Tap every day you're free, then save.
+                    </p>
+                ) : (
+                    <form
+                        onSubmit={handleJoin}
+                        className="mb-5 rounded-3xl bg-accent p-5 text-accent-ink sm:p-6"
+                        aria-labelledby="join-heading"
+                    >
+                        <h2 id="join-heading" className="font-display text-xl font-bold">Add your name to mark your days</h2>
+                        <p className="mt-1 text-sm opacity-90">
+                            No account needed. Your name is only shown to people with this link.
+                        </p>
+                        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                            <label htmlFor="join-name" className="sr-only">Your name</label>
                             <input
+                                id="join-name"
                                 type="text"
                                 placeholder="Your name"
+                                autoComplete="given-name"
+                                enterKeyHint="go"
                                 maxLength={50}
                                 value={joinName}
                                 onChange={e => setJoinName(e.target.value)}
-                                autoFocus
                                 required
-                                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 font-medium mb-4"
+                                aria-invalid={joinError ? true : undefined}
+                                aria-describedby={joinError ? 'join-error' : undefined}
+                                className="min-h-12 flex-1 rounded-2xl border-0 bg-surface px-4 text-base text-ink placeholder:text-muted focus-visible:outline-ink"
                             />
-
                             <button
                                 type="submit"
-                                disabled={isJoining}
-                                className="w-full bg-brand-500 hover:bg-brand-600 text-white font-bold py-3 rounded-xl flex justify-center items-center transition-all shadow-md shadow-brand-500/20 active:scale-95"
+                                disabled={isJoining || !joinName.trim()}
+                                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-ink px-6 font-semibold text-paper transition-opacity hover:opacity-90 disabled:opacity-60"
                             >
-                                {isJoining ? <Loader2 size={20} className="animate-spin" /> : 'Join Event'}
+                                {isJoining && <Loader2 size={18} className="animate-spin" aria-hidden="true" />}
+                                {isJoining ? 'Joining' : 'Join'}
                             </button>
-                        </form>
-                    </div>
+                        </div>
+                        {joinError && (
+                            <p id="join-error" role="alert" className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">
+                                {joinError}
+                            </p>
+                        )}
+                    </form>
                 )}
 
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_auto_1fr] lg:gap-6">
+                    <div className="lg:col-start-2 lg:row-start-1">
+                        <BestDays days={bestDays} totalParticipants={total} activeKey={activeKey} onPick={pickDay} />
+                    </div>
+
+                    <div className="space-y-3 lg:col-start-1 lg:row-span-3 lg:row-start-1">
+                        <CalendarGrid
+                            month={month}
+                            onMonthChange={setMonth}
+                            activeKey={activeKey}
+                            onActivate={setActiveKey}
+                            mySelections={joined ? mySelections : new Set()}
+                            availabilityMap={availabilityMap}
+                            totalParticipants={total}
+                            canEdit={joined}
+                            onSetDay={setDay}
+                        />
+                        <HeatmapLegend totalParticipants={total} showMine={joined} />
+                    </div>
+
+                    <div className="lg:col-start-2 lg:row-start-2">
+                        <DayDetail
+                            dateKey={activeKey}
+                            freeIds={activeKey ? availabilityMap[activeKey] ?? [] : []}
+                            participants={state.participants}
+                            myId={joined ? participantId : null}
+                            isMine={activeKey ? mySelections.has(activeKey) : false}
+                            editable={joined && activeKey !== null && activeKey >= todayKey}
+                            onToggle={() => activeKey && setDay(activeKey, !mySelections.has(activeKey))}
+                        />
+                    </div>
+
+                    <div className="lg:col-start-2 lg:row-start-3">
+                        <ParticipantList
+                            participants={state.participants}
+                            dayCounts={dayCounts}
+                            myId={joined ? participantId : null}
+                        />
+                    </div>
+                </div>
+            </main>
+
+            {showBar && (
+                <div className="anim-rise fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
+                    <div className="mx-auto flex max-w-6xl items-center gap-3" role="status" aria-live="polite">
+                        <p className="min-w-0 flex-1 text-sm">
+                            {saveError ? (
+                                <span className="text-danger">{saveError}</span>
+                            ) : hasChanges ? (
+                                <>
+                                    <span className="font-semibold">{changeCount} unsaved {changeCount === 1 ? 'change' : 'changes'}</span>
+                                    <span className="hidden text-muted sm:inline">. Others see them once you save.</span>
+                                </>
+                            ) : (
+                                <span className="font-semibold text-ok">Saved. Everyone can see your days.</span>
+                            )}
+                        </p>
+                        {hasChanges && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={handleUndo}
+                                    disabled={isSaving}
+                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-muted hover:bg-surface-2 disabled:opacity-50"
+                                >
+                                    <RotateCcw size={16} aria-hidden="true" />
+                                    Undo
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleSave}
+                                    disabled={isSaving}
+                                    className="inline-flex min-h-11 items-center gap-2 rounded-full bg-ink px-5 text-sm font-semibold text-paper hover:opacity-90 disabled:opacity-70"
+                                >
+                                    {isSaving && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
+                                    {isSaving ? 'Saving' : 'Save'}
+                                </button>
+                            </>
+                        )}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+function LoadingScreen() {
+    return (
+        <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6 sm:pt-6" aria-busy="true">
+            <span className="sr-only" role="status">Loading calendar</span>
+            <div aria-hidden="true" className="animate-pulse motion-reduce:animate-none">
+                <div className="h-7 w-28 rounded-full bg-surface-2" />
+                <div className="mt-8 h-10 w-3/4 max-w-md rounded-xl bg-surface-2" />
+                <div className="mt-3 h-4 w-40 rounded-full bg-surface-2" />
+                <div className="mt-8 rounded-3xl border border-line bg-surface p-3 sm:p-5">
+                    <div className="mb-4 h-7 w-40 rounded-lg bg-surface-2" />
+                    <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+                        {Array.from({ length: 35 }, (_, i) => (
+                            <div key={i} className="h-14 rounded-xl bg-surface-2 sm:h-20 lg:h-24" />
+                        ))}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function StatusScreen({ kind, onRetry }: { kind: 'not-found' | 'network'; onRetry: () => void }) {
+    const notFound = kind === 'not-found';
+    return (
+        <div className="mx-auto flex min-h-dvh max-w-md flex-col px-4 pt-4 sm:pt-6">
+            <Wordmark />
+            <main className="flex flex-1 flex-col justify-center pb-24">
+                {!notFound && <WifiOff size={28} aria-hidden="true" className="mb-4 text-muted" />}
+                <h1 className="font-display text-3xl font-extrabold tracking-tight">
+                    {notFound ? "This calendar doesn't exist" : "Couldn't load this calendar"}
+                </h1>
+                <p className="mt-2 text-muted">
+                    {notFound
+                        ? 'The link may be mistyped or incomplete. Ask whoever sent it for the full link, or start a new one.'
+                        : 'Check your connection, then try again.'}
+                </p>
+                <div className="mt-6 flex flex-wrap gap-2">
+                    {!notFound && (
+                        <button
+                            type="button"
+                            onClick={onRetry}
+                            className="min-h-11 rounded-full bg-ink px-5 font-semibold text-paper hover:opacity-90"
+                        >
+                            Try again
+                        </button>
+                    )}
+                    <Link
+                        to="/"
+                        className={clsx(
+                            'inline-flex min-h-11 items-center rounded-full px-5 font-semibold',
+                            notFound ? 'bg-ink text-paper hover:opacity-90' : 'border border-line hover:bg-surface-2'
+                        )}
+                    >
+                        Start a new calendar
+                    </Link>
+                </div>
             </main>
         </div>
     );
