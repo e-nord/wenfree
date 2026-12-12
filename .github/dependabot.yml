@@ -6,6 +6,11 @@ updates:
     groups:
       frontend:
         patterns: ["*"]
+    ignore:
+      # typescript-eslint supports TypeScript only up to the 6.x line;
+      # lift this once it supports the next major.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: pip
     directory: /backend
     schedule: {interval: weekly}
@@ -15,6 +20,10 @@ updates:
   - package-ecosystem: docker
     directories: [/backend, /frontend]
     schedule: {interval: weekly}
+    ignore:
+      # Stay on Node LTS (even) lines; odd and not-yet-LTS majors are skipped.
+      - dependency-name: library/node
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: weekly}
