@@ -11,6 +11,17 @@ export default defineConfig(({ mode }) => {
     plugins: [
       tailwindcss(),
       react(),
+      // Vite marks its same-origin script/stylesheet tags `crossorigin`.
+      // WebKit (Safari, all iOS browsers) then omits HTTP auth credentials
+      // for those requests, so behind a basic-auth proxy the page loads
+      // blank. Same-origin assets don't need the attribute.
+      {
+        name: 'strip-crossorigin',
+        transformIndexHtml: {
+          order: 'post',
+          handler: (html: string) => html.replace(/ crossorigin(?=[\s>])/g, ''),
+        },
+      },
       {
         name: 'trailing-slash-redirect',
         configureServer(server) {
