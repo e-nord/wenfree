@@ -1,5 +1,9 @@
 # Rendered by the nginx image's entrypoint (envsubst of defined env vars only,
-# so nginx's own $variables are left alone).
+# so nginx's own $variables are left alone). conf.d/00-real-ip.conf, written
+# by 15-real-ip.sh from TRUSTED_PROXY_CIDRS, sets the real client address.
+#
+# Event keys travel only in URL fragments (never sent to servers) and in
+# request headers (never logged), so the default access log holds no secrets.
 server {
     listen 8080;
     server_tokens off;
@@ -15,6 +19,7 @@ server {
     add_header Referrer-Policy "no-referrer" always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
     add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+    add_header X-Robots-Tag "noindex, nofollow" always;
 
     location = /healthz {
         access_log off;
@@ -35,6 +40,8 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Connection "";
         proxy_set_header Host $host;
+        # The client address the backend rate-limits on (after real_ip).
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         # /stream is Server-Sent Events: don't buffer, keep it open.
@@ -48,7 +55,7 @@ server {
         add_header X-Content-Type-Options "nosniff" always;
     }
 
-    # Client-side routes (/wenfree/event/<id>) fall back to the SPA.
+    # Client-side routes (/wenfree/e/<public_id>) fall back to the SPA.
     location /wenfree/ {
         try_files $uri $uri/ /wenfree/index.html;
         add_header Cache-Control "no-cache" always;
@@ -57,5 +64,6 @@ server {
         add_header Referrer-Policy "no-referrer" always;
         add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
         add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
     }
 }

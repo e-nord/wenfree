@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Loader2, Star } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ChevronRight, Loader2, Star, X } from 'lucide-react';
 import { ApiError, createEvent } from '../api';
+import { forgetEvent, listMyEvents, saveKeys } from '../auth/keys';
+import type { MyEvent, Role } from '../auth/keys';
 import Wordmark from '../components/Wordmark';
 import type { HeatLevel } from '../utils/heat';
 
@@ -26,6 +28,9 @@ export default function Home() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const navigate = useNavigate();
+    const location = useLocation();
+    const deleted = (location.state as { deleted?: string } | null)?.deleted ?? null;
+    const [myEvents, setMyEvents] = useState<MyEvent[]>(() => listMyEvents());
 
     useEffect(() => {
         document.title = "wenfree: find the day everyone's free";
@@ -39,14 +44,21 @@ export default function Home() {
         setLoading(true);
         setError(null);
         try {
-            const { id } = await createEvent(name);
-            navigate(`/event/${id}`);
+            const ev = await createEvent(name);
+            // The owner key stays in this browser; the address bar only ever
+            // shows the invite link.
+            saveKeys(ev.public_id, { owner: ev.owner_key, share: ev.share_key, name: ev.name });
+            navigate(`/e/${ev.public_id}#s=${ev.share_key}`, { state: { created: true } });
         } catch (err) {
             console.error(err);
             setError(
                 err instanceof ApiError && err.status === 0
                     ? "Couldn't reach the server. Check your connection and try again."
-                    : "Couldn't create the calendar. Try again in a moment."
+                    : err instanceof ApiError && err.status === 429
+                        ? "You've made a lot of calendars just now. Wait a few minutes and try again."
+                        : err instanceof ApiError && err.status === 503
+                            ? "This wenfree is full right now. Try again later."
+                            : "Couldn't create the calendar. Try again in a moment."
             );
             setLoading(false);
         }
@@ -60,6 +72,11 @@ export default function Home() {
 
             <main className="grid flex-1 items-center gap-10 py-8 sm:py-12 lg:grid-cols-[1.1fr_1fr] lg:gap-16">
                 <div className="max-w-xl">
+                    {deleted !== null && (
+                        <p role="status" className="mb-6 rounded-2xl border border-line bg-surface px-4 py-3 text-sm">
+                            Deleted <strong className="font-semibold">{deleted || 'the calendar'}</strong>. Its links no longer work.
+                        </p>
+                    )}
                     <h1 className="font-display text-[2.75rem] font-extrabold leading-[0.95] tracking-tight text-balance sm:text-7xl">
                         When's everyone free?
                     </h1>
@@ -140,6 +157,16 @@ export default function Home() {
                 </figure>
             </main>
 
+            {myEvents.length > 0 && (
+                <YourEvents
+                    events={myEvents}
+                    onForget={id => {
+                        forgetEvent(id);
+                        setMyEvents(listMyEvents());
+                    }}
+                />
+            )}
+
             <section aria-labelledby="how-heading" className="border-t border-line pt-8">
                 <h2 id="how-heading" className="sr-only">How it works</h2>
                 <ol className="grid gap-6 sm:grid-cols-3">
@@ -160,5 +187,42 @@ export default function Home() {
                 </ol>
             </section>
         </div>
+    );
+}
+
+const ROLE_LABEL: Record<Role, string> = { owner: 'Organizer', participant: 'Joined', viewer: 'Invited' };
+
+/** Calendars this browser holds links for (from localStorage only). */
+function YourEvents({ events, onForget }: { events: MyEvent[]; onForget: (publicId: string) => void }) {
+    return (
+        <section aria-labelledby="yours-heading" className="mb-10">
+            <h2 id="yours-heading" className="font-display text-xl font-bold">Your calendars</h2>
+            <p className="mt-0.5 text-sm text-muted">Saved in this browser only.</p>
+            <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {events.map(e => (
+                    <li key={e.publicId} className="flex items-center gap-1 rounded-2xl border border-line bg-surface pr-1">
+                        <Link
+                            to={`/e/${e.publicId}`}
+                            className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-2xl px-4 py-2 hover:bg-surface-2"
+                        >
+                            <span className="min-w-0 flex-1">
+                                <span className="block truncate font-semibold">{e.name}</span>
+                                <span className="text-xs text-muted">{ROLE_LABEL[e.role]}</span>
+                            </span>
+                            <ChevronRight size={18} aria-hidden="true" className="shrink-0 text-muted" />
+                        </Link>
+                        <button
+                            type="button"
+                            onClick={() => onForget(e.publicId)}
+                            aria-label={`Forget ${e.name} on this browser`}
+                            title="Forget on this browser"
+                            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface-2"
+                        >
+                            <X size={16} aria-hidden="true" />
+                        </button>
+                    </li>
+                ))}
+            </ul>
+        </section>
     );
 }

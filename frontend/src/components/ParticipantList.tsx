@@ -1,12 +1,15 @@
+import { MoreHorizontal } from 'lucide-react';
 import Avatar from './Avatar';
 
 interface ParticipantListProps {
     participants: { id: string; display_name: string }[];
     dayCounts: Record<string, number>;
     myId: string | null;
+    /** Organizer only: open the per-person menu (new link, remove). */
+    onManage?: (p: { id: string; display_name: string }) => void;
 }
 
-export default function ParticipantList({ participants, dayCounts, myId }: ParticipantListProps) {
+export default function ParticipantList({ participants, dayCounts, myId, onManage }: ParticipantListProps) {
     return (
         <section aria-labelledby="people-heading" className="rounded-3xl border border-line bg-surface p-5">
             <h2 id="people-heading" className="flex items-baseline gap-2 font-display text-lg font-bold">
@@ -29,6 +32,16 @@ export default function ParticipantList({ participants, dayCounts, myId }: Parti
                                 <span className="shrink-0 text-sm text-muted tabular-nums">
                                     {n === 0 ? 'No days yet' : `${n} ${n === 1 ? 'day' : 'days'}`}
                                 </span>
+                                {onManage && (
+                                    <button
+                                        type="button"
+                                        onClick={() => onManage(p)}
+                                        aria-label={`Manage ${p.display_name}`}
+                                        className="-my-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface-2"
+                                    >
+                                        <MoreHorizontal size={18} aria-hidden="true" />
+                                    </button>
+                                )}
                             </li>
                         );
                     })}

@@ -8,6 +8,10 @@ interface ShareButtonProps {
     variant?: 'compact' | 'wide';
     /** Secondary when another call to action (joining) should lead. */
     emphasis?: 'primary' | 'secondary';
+    /** Button text; defaults to "Copy link". */
+    label?: string;
+    /** Text for the native share sheet; null hides the share button. */
+    shareText?: string | null;
 }
 
 type Status = 'idle' | 'copied' | 'failed';
@@ -41,10 +45,13 @@ async function copyText(text: string): Promise<boolean> {
  * Copy-link button with an optional native share sheet (phones). The status
  * text is announced through a polite live region.
  */
-export default function ShareButton({ url, title, variant = 'compact', emphasis = 'primary' }: ShareButtonProps) {
+export default function ShareButton({
+    url, title, variant = 'compact', emphasis = 'primary', label: idleLabel = 'Copy link', shareText,
+}: ShareButtonProps) {
     const [status, setStatus] = useState<Status>('idle');
     const timer = useRef<number | undefined>(undefined);
-    const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+    const text = shareText === undefined ? `When are you free for ${title}?` : shareText;
+    const canShare = text !== null && typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
     useEffect(() => () => window.clearTimeout(timer.current), []);
 
@@ -58,13 +65,13 @@ export default function ShareButton({ url, title, variant = 'compact', emphasis 
 
     const handleShare = async () => {
         try {
-            await navigator.share({ title, text: `When are you free for ${title}?`, url });
+            await navigator.share({ title, text: text ?? undefined, url });
         } catch {
             // user dismissed the sheet; nothing to do
         }
     };
 
-    const label = status === 'copied' ? 'Link copied' : status === 'failed' ? 'Copy failed' : 'Copy link';
+    const label = status === 'copied' ? 'Link copied' : status === 'failed' ? 'Copy failed' : idleLabel;
 
     return (
         <div className={clsx('flex items-center gap-2', variant === 'wide' && 'w-full')}>

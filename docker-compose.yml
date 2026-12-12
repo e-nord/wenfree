@@ -1,5 +1,8 @@
 # Local development: live-reloading backend and Vite dev server.
 # Open http://localhost:5173/wenfree/
+# The database lives in the wenfree-data volume. A volume from before in-app
+# auth won't load (the backend asks for a fresh database): remove it with
+# `docker compose down -v`.
 services:
   backend:
     build: ./backend
