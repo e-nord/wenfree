@@ -76,9 +76,14 @@ export interface AdminInfo {
 
 export type ExpiryDays = 7 | 30 | 90 | null;
 
-export const createEvent = (name: string) =>
+/** Server settings the UI adapts to (e.g. whether creating needs a passcode). */
+export const fetchConfig = () =>
+    call<{ create_requires_passcode: boolean }>('/config', 'Failed to load settings');
+
+export const createEvent = (name: string, passcode?: string) =>
     call<{ public_id: string; name: string; owner_key: string; share_key: string }>(
-        '/events', 'Failed to create event', { method: 'POST', body: { name } });
+        '/events', 'Failed to create event',
+        { method: 'POST', body: passcode ? { name, passcode } : { name } });
 
 export const fetchEventState = (publicId: string, keys: EventKeys) =>
     call<EventState>(`${ev(publicId)}/state`, 'Failed to fetch event state', { keys });

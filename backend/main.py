@@ -9,6 +9,7 @@ indistinguishable from an unknown event.
 """
 
 import asyncio
+import hmac
 import ipaddress
 import json
 import logging
@@ -243,6 +244,8 @@ def require(ctx: EventCtx, request: Request, *roles: str) -> None:
 
 class CreateEventRequest(BaseModel):
     name: Annotated[str, Field(min_length=1, max_length=100)]
+    # Only checked when CREATE_PASSCODES is set.
+    passcode: Optional[Annotated[str, Field(max_length=200)]] = None
 
 
 class JoinEventRequest(BaseModel):
@@ -330,9 +333,35 @@ def health_check():
     return {"status": "ok"}
 
 
+@app.get("/api/config")
+def public_config():
+    """What the frontend needs to know before calling anything else."""
+    return {"create_requires_passcode": bool(settings.create_passcodes)}
+
+
+def passcode_ok(presented: Optional[str]) -> bool:
+    """Constant-time check against every configured passcode."""
+    if not presented:
+        return False
+    given = auth.key_hash(presented)
+    ok = False
+    for code in settings.create_passcodes:
+        ok |= hmac.compare_digest(given, auth.key_hash(code))
+    return ok
+
+
 @app.post("/api/events")
 def create_event(req: CreateEventRequest, request: Request):
+    # The creation limit runs first, so passcode guessing is held to it too.
     rate_limit("create_event", client_ip(request), settings.rate_create_event)
+    if settings.create_passcodes and not passcode_ok(req.passcode):
+        wait = limiter.hit("auth_fail", client_ip(request), settings.rate_auth_fail)
+        if wait is not None:
+            raise too_many(wait)
+        raise HTTPException(
+            status_code=403,
+            detail="passcode_invalid" if req.passcode else "passcode_required",
+        )
     public_id = auth.new_public_id()
     owner_key = auth.new_key(auth.OWNER_KEY_BYTES)
     share_key = auth.derive_share_key(owner_key, public_id, 0)
