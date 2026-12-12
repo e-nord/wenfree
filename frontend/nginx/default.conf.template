@@ -1,0 +1,58 @@
+# Rendered by the nginx image's entrypoint (envsubst of defined env vars only,
+# so nginx's own $variables are left alone).
+server {
+    listen 8080;
+    server_tokens off;
+    client_max_body_size 64k;
+
+    root /usr/share/nginx/html;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    location = / {
+        return 302 /wenfree/;
+    }
+
+    location = /wenfree {
+        return 301 /wenfree/;
+    }
+
+    location /wenfree/api/ {
+        proxy_pass ${WENFREE_API_UPSTREAM}/api/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # /stream is Server-Sent Events: don't buffer, keep it open.
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+    }
+
+    # Hashed build assets can be cached forever.
+    location /wenfree/assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # Client-side routes (/wenfree/event/<id>) fall back to the SPA.
+    location /wenfree/ {
+        try_files $uri $uri/ /wenfree/index.html;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+    }
+}

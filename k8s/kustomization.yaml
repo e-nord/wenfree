@@ -12,7 +12,7 @@ resources:
 images:
   - name: wenfree-backend
     newName: registry.example.com/wenfree-backend
-    newTag: latest
+    newTag: "0.1.0" # use a real version or git sha, never :latest
   - name: wenfree-frontend
     newName: registry.example.com/wenfree-frontend
-    newTag: latest
+    newTag: "0.1.0" # use a real version or git sha, never :latest

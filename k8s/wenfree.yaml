@@ -35,7 +35,12 @@ spec:
         app.kubernetes.io/name: wenfree
         app.kubernetes.io/component: backend
     spec:
+      automountServiceAccountToken: false
       securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -43,6 +48,7 @@ spec:
           image: wenfree-backend
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
           resources:
@@ -53,13 +59,22 @@ spec:
           env:
             - name: DB_PATH
               value: /data/wenfree.db
+          readinessProbe:
+            httpGet: {path: /api/health, port: 8000}
+          livenessProbe:
+            httpGet: {path: /api/health, port: 8000}
+            periodSeconds: 30
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: wenfree-data
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -89,7 +104,11 @@ spec:
         app.kubernetes.io/name: wenfree
         app.kubernetes.io/component: frontend
     spec:
+      automountServiceAccountToken: false
       securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -97,20 +116,34 @@ spec:
           image: wenfree-frontend
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
           resources:
-            requests: {cpu: 50m, memory: 128Mi}
-            limits: {memory: 512Mi}
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
           ports:
-            - containerPort: 5173
+            - containerPort: 8080
           env:
-            - name: VITE_API_PROXY_TARGET
+            - name: WENFREE_API_UPSTREAM
               value: http://wenfree-backend:8000
-            # Comma-separated hostnames the frontend answers to (IP
-            # literals are always allowed). Must match the Ingress host.
-            - name: VITE_ALLOWED_HOSTS
-              value: wenfree.example.com
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            periodSeconds: 30
+          # nginx renders its config into conf.d at startup and keeps its pid
+          # and temp files in /tmp; everything else is read-only.
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: conf
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -121,12 +154,12 @@ spec:
     app.kubernetes.io/name: wenfree
     app.kubernetes.io/component: frontend
   ports:
-    - port: 5173
-      targetPort: 5173
+    - port: 8080
+      targetPort: 8080
 ---
 # The app is served under /wenfree/ (see frontend/vite.config.ts), so the
-# Ingress routes that path prefix to the frontend, which proxies /wenfree/api
-# to the backend.
+# Ingress routes that path prefix to the frontend (nginx), which serves the
+# static build and proxies /wenfree/api to the backend.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -142,4 +175,4 @@ spec:
               service:
                 name: wenfree-frontend
                 port:
-                  number: 5173
+                  number: 8080

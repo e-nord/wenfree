@@ -2,24 +2,33 @@ import os
 import sqlite3
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from typing import List, Optional
-from datetime import datetime
+from pydantic import BaseModel, Field
+from typing import Annotated, List
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 import uuid
 import json
 import asyncio
 from collections import defaultdict
 from fastapi.responses import StreamingResponse
 
-app = FastAPI(title="WenFree API")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app = FastAPI(title="WenFree API", lifespan=lifespan)
+
+# The frontend reaches the API through its own /wenfree/api proxy (same
+# origin), so CORS is off unless CORS_ORIGINS lists other allowed origins.
+CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
+if CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ORIGINS,
+        allow_methods=["GET", "POST", "PUT"],
+        allow_headers=["Content-Type"],
+    )
 
 DB_PATH = os.getenv("DB_PATH", "wenfree.db")
 
@@ -59,10 +68,6 @@ def init_db():
     conn.commit()
     conn.close()
 
-@app.on_event("startup")
-def startup_event():
-    init_db()
-
 @app.get("/api/health")
 def health_check():
     return {"status": "ok"}
@@ -73,18 +78,19 @@ def bump_event_version(event_id: str):
     event_versions[event_id] += 1
 
 # --- Models ---
+# Length and count limits keep a single request from bloating the database.
 class CreateEventRequest(BaseModel):
-    name: str
+    name: Annotated[str, Field(min_length=1, max_length=100)]
 
 class JoinEventRequest(BaseModel):
-    display_name: str
+    display_name: Annotated[str, Field(min_length=1, max_length=50)]
 
 class AvailabilityUpdate(BaseModel):
-    date: str
+    date: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
     available: bool
 
 class SubmitAvailabilityRequest(BaseModel):
-    updates: List[AvailabilityUpdate]
+    updates: Annotated[List[AvailabilityUpdate], Field(max_length=400)]
 
 # --- Endpoints ---
 
@@ -93,7 +99,7 @@ def create_event(req: CreateEventRequest):
     conn = get_db()
     cursor = conn.cursor()
     event_id = str(uuid.uuid4())
-    now = datetime.utcnow().isoformat()
+    now = datetime.now(timezone.utc).isoformat()
     cursor.execute("INSERT INTO events (id, name, created_at) VALUES (?, ?, ?)", (event_id, req.name, now))
     conn.commit()
     conn.close()
@@ -111,7 +117,7 @@ def join_event(event_id: str, req: JoinEventRequest):
         raise HTTPException(status_code=404, detail="Event not found")
         
     participant_id = str(uuid.uuid4())
-    now = datetime.utcnow().isoformat()
+    now = datetime.now(timezone.utc).isoformat()
     cursor.execute(
         "INSERT INTO participants (id, event_id, display_name, created_at) VALUES (?, ?, ?, ?)",
         (participant_id, event_id, req.display_name, now)
@@ -184,7 +190,8 @@ async def event_stream(event_id: str):
     last_version = -1
     loop = asyncio.get_event_loop()
     while True:
-        current_version = event_versions[event_id]
+        # .get, not [], so streaming a made-up event id can't add entries.
+        current_version = event_versions.get(event_id, 0)
         if current_version != last_version:
             try:
                 state = await loop.run_in_executor(None, fetch_event_state, event_id)

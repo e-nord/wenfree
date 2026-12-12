@@ -52,6 +52,7 @@ export default function Home() {
                             <input
                                 type="text"
                                 placeholder="What's the occasion?"
+                                maxLength={100}
                                 value={eventName}
                                 onChange={(e) => setEventName(e.target.value)}
                                 autoFocus

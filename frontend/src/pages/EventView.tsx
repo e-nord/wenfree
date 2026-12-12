@@ -66,13 +66,13 @@ export default function EventView() {
 
         es.onmessage = (event) => {
             try {
-                const data = JSON.parse(event.data);
+                const data: EventState = JSON.parse(event.data);
                 setState(data);
 
                 if (participantId) {
                     const myDates = data.availability
-                        .filter((a: any) => a.participant_id === participantId && a.available)
-                        .map((a: any) => a.date);
+                        .filter(a => a.participant_id === participantId && a.available)
+                        .map(a => a.date);
 
                     setOriginalSelections(prev => prev.size === 0 ? new Set(myDates) : prev);
                 }
@@ -276,6 +276,7 @@ export default function EventView() {
                             <input
                                 type="text"
                                 placeholder="Your name"
+                                maxLength={50}
                                 value={joinName}
                                 onChange={e => setJoinName(e.target.value)}
                                 autoFocus

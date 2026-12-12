@@ -1,19 +1,22 @@
+# Local development: live-reloading backend and Vite dev server.
+# Open http://localhost:5173/wenfree/
 services:
   backend:
     build: ./backend
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
-      - ./backend:/app
-      - ./data:/data
-    environment:
-      - DB_PATH=/data/wenfree.db
+      - ./backend:/app:ro
+      - wenfree-data:/data
     restart: unless-stopped
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      target: dev
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     volumes:
       - ./frontend:/app
       - /app/node_modules
@@ -23,3 +26,17 @@ services:
     restart: unless-stopped
     depends_on:
       - backend
+
+  # The production frontend image (static build behind unprivileged nginx),
+  # for trying it locally: `docker compose --profile prod up --build`,
+  # then open http://localhost:8080/wenfree/
+  frontend-prod:
+    profiles: [prod]
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      - backend
+
+volumes:
+  wenfree-data:

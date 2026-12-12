@@ -1,5 +1,3 @@
-import React from 'react';
-
 export default function HeatmapLegend() {
     return (
         <div className="flex items-center justify-end gap-2 text-xs font-medium text-slate-500 mt-4 px-2">
