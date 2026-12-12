@@ -4,9 +4,16 @@
 #
 #   kubectl apply -k k8s/
 #
-# The app has no login of its own. Anyone who can reach it can see and edit
-# every event, so put authentication in front of it (e.g. your ingress
-# controller's basic-auth or an auth proxy) before exposing it publicly.
+# Access control is built in (capability links, see SECURITY.md): no login
+# or auth proxy is needed in front. Before exposing it publicly:
+#   - serve it over HTTPS only (links carry bearer keys), with HSTS;
+#   - preferably add a coarse per-client rate limit at your ingress (the app
+#     also rate-limits per client itself);
+#   - set TRUSTED_PROXY_CIDRS on the frontend to the addresses your ingress
+#     connects from, so the app sees real client addresses;
+#   - keep the NetworkPolicy below (or an equivalent): the backend trusts the
+#     X-Real-IP header, so only the frontend may reach it.
+# The backend needs a fresh database from this version on (schema v1).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -59,6 +66,15 @@ spec:
           env:
             - name: DB_PATH
               value: /data/wenfree.db
+            # Optional tuning (defaults shown). See README "Settings".
+            - name: EVENT_TTL_DAYS # delete events idle this long
+              value: "180"
+            - name: EMPTY_EVENT_TTL_DAYS # delete events nobody joined
+              value: "14"
+            - name: MAX_PARTICIPANTS_PER_EVENT
+              value: "100"
+            - name: MAX_EVENTS_TOTAL
+              value: "2000"
           readinessProbe:
             httpGet: {path: /api/health, port: 8000}
           livenessProbe:
@@ -127,6 +143,10 @@ spec:
           env:
             - name: WENFREE_API_UPSTREAM
               value: http://wenfree-backend:8000
+            # Proxies whose X-Forwarded-For nginx trusts (your ingress
+            # controller's addresses or the pod CIDR). Example value only.
+            - name: TRUSTED_PROXY_CIDRS
+              value: "10.0.0.0/8"
           readinessProbe:
             httpGet: {path: /healthz, port: 8080}
           livenessProbe:
@@ -156,6 +176,29 @@ spec:
   ports:
     - port: 8080
       targetPort: 8080
+---
+# Only the frontend (nginx) may talk to the backend: the backend takes the
+# client address from X-Real-IP for rate limiting, which any other pod could
+# forge. Needs a CNI that enforces NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: wenfree-backend
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: wenfree
+      app.kubernetes.io/component: backend
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: wenfree
+              app.kubernetes.io/component: frontend
+      ports:
+        - port: 8000
+          protocol: TCP
 ---
 # The app is served under /wenfree/ (see frontend/vite.config.ts), so the
 # Ingress routes that path prefix to the frontend (nginx), which serves the

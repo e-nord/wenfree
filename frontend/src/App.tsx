@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, useParams } from 'react-router-dom';
 import Home from './pages/Home';
 import EventView from './pages/EventView';
 
@@ -38,13 +38,19 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
   }
 }
 
+/** Remount per event so no state carries over between calendars. */
+function EventRoute() {
+  const { publicId } = useParams<{ publicId: string }>();
+  return <EventView key={publicId} publicId={publicId ?? ''} />;
+}
+
 function App() {
   return (
     <ErrorBoundary>
       <BrowserRouter basename="/wenfree">
         <Routes>
           <Route path="/" element={<Home />} />
-          <Route path="/event/:eventId" element={<EventView />} />
+          <Route path="/e/:publicId" element={<EventRoute />} />
         </Routes>
       </BrowserRouter>
     </ErrorBoundary>

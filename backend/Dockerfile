@@ -19,4 +19,6 @@ ENV DB_PATH=/data/wenfree.db PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 VOLUME /data
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2)" || exit 1
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+# --limit-concurrency caps open connections (each live stream holds one; keep
+# MAX_STREAMS below it), --timeout-keep-alive drops idle keep-alive sockets.
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--limit-concurrency", "200", "--timeout-keep-alive", "5"]
