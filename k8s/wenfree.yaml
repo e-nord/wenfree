@@ -1,0 +1,145 @@
+# Generic Kubernetes template for wenfree. Not tied to any cluster: images,
+# namespace and hostname are placeholders, set them in kustomization.yaml (or
+# with a kustomize overlay of your own that uses this directory as a base).
+#
+#   kubectl apply -k k8s/
+#
+# The app has no login of its own. Anyone who can reach it can see and edit
+# every event, so put authentication in front of it (e.g. your ingress
+# controller's basic-auth or an auth proxy) before exposing it publicly.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wenfree-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wenfree-backend
+spec:
+  replicas: 1 # SQLite on a ReadWriteOnce volume: keep this at 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wenfree
+      app.kubernetes.io/component: backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wenfree
+        app.kubernetes.io/component: backend
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: wenfree-backend
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          ports:
+            - containerPort: 8000
+          env:
+            - name: DB_PATH
+              value: /data/wenfree.db
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: wenfree-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wenfree-backend
+spec:
+  selector:
+    app.kubernetes.io/name: wenfree
+    app.kubernetes.io/component: backend
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wenfree-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wenfree
+      app.kubernetes.io/component: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wenfree
+        app.kubernetes.io/component: frontend
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: frontend
+          image: wenfree-frontend
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          ports:
+            - containerPort: 5173
+          env:
+            - name: VITE_API_PROXY_TARGET
+              value: http://wenfree-backend:8000
+            # Comma-separated hostnames the frontend answers to (IP
+            # literals are always allowed). Must match the Ingress host.
+            - name: VITE_ALLOWED_HOSTS
+              value: wenfree.example.com
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wenfree-frontend
+spec:
+  selector:
+    app.kubernetes.io/name: wenfree
+    app.kubernetes.io/component: frontend
+  ports:
+    - port: 5173
+      targetPort: 5173
+---
+# The app is served under /wenfree/ (see frontend/vite.config.ts), so the
+# Ingress routes that path prefix to the frontend, which proxies /wenfree/api
+# to the backend.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: wenfree
+spec:
+  rules:
+    - host: wenfree.example.com
+      http:
+        paths:
+          - path: /wenfree
+            pathType: Prefix
+            backend:
+              service:
+                name: wenfree-frontend
+                port:
+                  number: 5173

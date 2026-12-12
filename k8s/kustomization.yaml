@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Change these for your cluster, or keep this file as-is and point an overlay
+# of your own at this directory.
+namespace: wenfree
+
+resources:
+  - namespace.yaml
+  - wenfree.yaml
+
+images:
+  - name: wenfree-backend
+    newName: registry.example.com/wenfree-backend
+    newTag: latest
+  - name: wenfree-frontend
+    newName: registry.example.com/wenfree-frontend
+    newTag: latest
