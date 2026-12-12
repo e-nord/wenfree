@@ -3,6 +3,9 @@
 server {
     listen 8080;
     server_tokens off;
+    # Relative Location headers: behind an ingress, nginx's own port (8080)
+    # and scheme aren't the ones the browser used.
+    absolute_redirect off;
     client_max_body_size 64k;
 
     root /usr/share/nginx/html;
