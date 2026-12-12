@@ -38,6 +38,10 @@ random key in the URL fragment (the part after `#`):
 - Abuse limits: per-client rate limits on creating, joining, saving and
   failed lookups (429 with `Retry-After`), caps on events, people per event,
   days per person and open streams, and cleanup of idle events.
+- By default anyone who can reach the app can create calendars. Setting
+  `CREATE_PASSCODES` restricts creating to people with a passcode (compared
+  in constant time; wrong guesses count toward the failed-lookup limit, on
+  top of the creation limit). Joining and using a calendar never need it.
 
 What it doesn't protect against: someone you forward a link to (that's how
 sharing works), links kept in browser history or chat logs, and anyone who

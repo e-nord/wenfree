@@ -56,6 +56,7 @@ history. Dependabot keeps dependencies, base images and actions up to date.
 | `EVENT_TTL_DAYS` | backend | `180` | Delete events with no activity (joins, saved days, organizer changes) for this long |
 | `EMPTY_EVENT_TTL_DAYS` | backend | `14` | Delete events nobody joined after this long |
 | `CLEANUP_INTERVAL_SECONDS` | backend | `3600` | How often the cleanup runs |
+| `CREATE_PASSCODES` | backend | empty (anyone can create) | Comma-separated passcodes; when set, creating a calendar requires one of them (joining by link never does). Use long random values and supply them from a secret |
 | `MAX_EVENTS_TOTAL` | backend | `2000` | Creating more returns 503 |
 | `MAX_PARTICIPANTS_PER_EVENT` | backend | `100` | People per event |
 | `MAX_DAYS_PER_PARTICIPANT` | backend | `800` | Marked days per person |

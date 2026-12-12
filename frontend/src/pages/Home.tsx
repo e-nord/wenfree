@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronRight, Loader2, Star, X } from 'lucide-react';
-import { ApiError, createEvent } from '../api';
+import { ApiError, createEvent, fetchConfig } from '../api';
 import { forgetEvent, listMyEvents, saveKeys } from '../auth/keys';
 import type { MyEvent, Role } from '../auth/keys';
 import Wordmark from '../components/Wordmark';
@@ -27,6 +27,9 @@ export default function Home() {
     const [eventName, setEventName] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // Only shown when the server requires a passcode to create calendars.
+    const [needsPasscode, setNeedsPasscode] = useState(false);
+    const [passcode, setPasscode] = useState('');
     const navigate = useNavigate();
     const location = useLocation();
     const deleted = (location.state as { deleted?: string } | null)?.deleted ?? null;
@@ -34,6 +37,15 @@ export default function Home() {
 
     useEffect(() => {
         document.title = "wenfree: find the day everyone's free";
+    }, []);
+
+    useEffect(() => {
+        let live = true;
+        fetchConfig()
+            .then((cfg) => { if (live) setNeedsPasscode(cfg.create_requires_passcode); })
+            // If this fails, a 403 on create still reveals the field.
+            .catch(() => {});
+        return () => { live = false; };
     }, []);
 
     const handleCreate = async (e: React.FormEvent) => {
@@ -44,15 +56,22 @@ export default function Home() {
         setLoading(true);
         setError(null);
         try {
-            const ev = await createEvent(name);
+            const ev = await createEvent(name, needsPasscode ? passcode.trim() : undefined);
             // The owner key stays in this browser; the address bar only ever
             // shows the invite link.
             saveKeys(ev.public_id, { owner: ev.owner_key, share: ev.share_key, name: ev.name });
             navigate(`/e/${ev.public_id}#s=${ev.share_key}`, { state: { created: true } });
         } catch (err) {
             console.error(err);
+            if (err instanceof ApiError && err.status === 403) {
+                setNeedsPasscode(true);
+            }
             setError(
-                err instanceof ApiError && err.status === 0
+                err instanceof ApiError && err.status === 403 && err.detail === 'passcode_invalid'
+                    ? "That passcode isn't right."
+                    : err instanceof ApiError && err.status === 403
+                        ? 'Creating calendars here needs a passcode. Ask whoever runs this wenfree.'
+                        : err instanceof ApiError && err.status === 0
                     ? "Couldn't reach the server. Check your connection and try again."
                     : err instanceof ApiError && err.status === 429
                         ? "You've made a lot of calendars just now. Wait a few minutes and try again."
@@ -104,13 +123,33 @@ export default function Home() {
                             />
                             <button
                                 type="submit"
-                                disabled={!eventName.trim() || loading}
+                                disabled={!eventName.trim() || (needsPasscode && !passcode.trim()) || loading}
                                 className="inline-flex min-h-13 items-center justify-center gap-2 rounded-2xl bg-accent px-6 font-semibold text-accent-ink transition-[filter,opacity] hover:brightness-110 disabled:opacity-50"
                             >
                                 {loading && <Loader2 size={18} className="animate-spin" aria-hidden="true" />}
                                 {loading ? 'Creating' : 'Create calendar'}
                             </button>
                         </div>
+                        {needsPasscode && (
+                            <div className="mt-3">
+                                <label htmlFor="create-passcode" className="block text-sm font-semibold">
+                                    Passcode
+                                </label>
+                                <p id="create-passcode-hint" className="text-sm text-muted">
+                                    This wenfree only lets people with the passcode create calendars. Joining by link doesn't need it.
+                                </p>
+                                <input
+                                    id="create-passcode"
+                                    type="password"
+                                    maxLength={200}
+                                    value={passcode}
+                                    onChange={(e) => setPasscode(e.target.value)}
+                                    autoComplete="off"
+                                    aria-describedby="create-passcode-hint"
+                                    className="mt-2 min-h-13 w-full rounded-2xl border border-line bg-surface px-4 text-base text-ink placeholder:text-muted focus-visible:border-accent sm:max-w-sm"
+                                />
+                            </div>
+                        )}
                         {error && (
                             <p id="create-error" role="alert" className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">
                                 {error}

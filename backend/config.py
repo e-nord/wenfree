@@ -48,6 +48,9 @@ class Settings:
     # TCP peer address. Only trust it when nothing but the frontend can reach
     # the backend (see the NetworkPolicy in k8s/wenfree.yaml).
     real_ip_header: str
+    # Passcodes required to create an event. Empty (the default): anyone can
+    # create, subject to rate limits and caps. Set to lock creation down.
+    create_passcodes: tuple[str, ...]
 
     event_ttl_days: int
     empty_event_ttl_days: int
@@ -79,6 +82,9 @@ class Settings:
                 o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()
             ),
             real_ip_header=os.getenv("REAL_IP_HEADER", "X-Real-IP").strip(),
+            create_passcodes=tuple(
+                p.strip() for p in os.getenv("CREATE_PASSCODES", "").split(",") if p.strip()
+            ),
             event_ttl_days=_int("EVENT_TTL_DAYS", 180),
             empty_event_ttl_days=_int("EMPTY_EVENT_TTL_DAYS", 14),
             cleanup_interval=_float("CLEANUP_INTERVAL_SECONDS", 3600),

@@ -75,6 +75,14 @@ spec:
               value: "100"
             - name: MAX_EVENTS_TOTAL
               value: "2000"
+            # Off by default: anyone can create calendars. To require a
+            # passcode, create a Secret with a `create-passcodes` key
+            # (comma-separated) and uncomment:
+            # - name: CREATE_PASSCODES
+            #   valueFrom:
+            #     secretKeyRef:
+            #       name: wenfree-create-passcodes
+            #       key: create-passcodes
           readinessProbe:
             httpGet: {path: /api/health, port: 8000}
           livenessProbe:
