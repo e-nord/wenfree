@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # --- dev: Vite dev server with live reload (used by docker-compose.yml) ---
-FROM docker.io/library/node:24-alpine AS dev
+FROM docker.io/library/node:26-alpine AS dev
 RUN apk upgrade --no-cache
 WORKDIR /app
 RUN chown node:node /app
@@ -13,7 +13,7 @@ EXPOSE 5173
 CMD ["npm", "run", "dev", "--", "--host"]
 
 # --- build: static production bundle ---
-FROM docker.io/library/node:24-alpine AS build
+FROM docker.io/library/node:26-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
