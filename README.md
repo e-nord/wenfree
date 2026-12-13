@@ -1,19 +1,68 @@
 # wenfree
 
-A shared "when's everyone free?" calendar. Create an event, share the link,
-and everyone marks the days they're available; the calendar shows a heatmap
-of overlap so you can pick a date.
+A shared "when's everyone free?" calendar. Name your plan, send the link to
+the group, and everyone taps the days they're free. The calendar shades each
+day by how many people can make it, so the best dates stand out.
 
-No accounts: access works through capability links (an invite link for the
-group, a personal link per person, an admin link for the organizer), with
-keys kept in the URL fragment. See [SECURITY.md](SECURITY.md).
+![A group calendar: people across the top, the month shaded by how many are free, and the best days listed alongside](docs/screenshots/calendar.png)
 
-- `backend/`: FastAPI + SQLite API (`DB_PATH` sets the database file).
-- `frontend/`: React + Vite + Tailwind UI, served under `/wenfree/`. In
+## What it does
+
+- **A heatmap of the group's free days.** Each day shows how many people are
+  free, as a shade and a count. Days that work for everyone turn gold with a
+  star. **Best days so far** lists the top upcoming dates.
+- **Who's free on a given day.** Tap a day to see who can make it and who
+  hasn't marked it yet.
+- **One person's days.** Tap a name in **People** to see only that person's
+  days, for example to check who's blocking a weekend.
+- **Live.** Changes from everyone else show up as they save, with no reload.
+- **Works on a phone.** The layout is built for a phone first, has a dark
+  mode, and can be used with a keyboard and a screen reader. On desktop you
+  can also click and drag to mark a run of days.
+- **No accounts.** Access works through capability links: an invite link for
+  the group, a personal link for each person, and an admin link for the
+  organizer. Keys stay in the URL fragment, so they never reach server logs.
+  See [SECURITY.md](SECURITY.md).
+- **The organizer** can rename the calendar, stop new people joining, set
+  the invite link to expire, replace links, remove people, or delete the
+  calendar. Inactive calendars are deleted automatically.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/one-person.png" alt="The calendar showing only Priya's days, with a bar to switch back to everyone"></td>
+    <td width="50%"><img src="docs/screenshots/calendar-dark.png" alt="The same calendar in dark mode"></td>
+  </tr>
+  <tr>
+    <td align="center">One person's days</td>
+    <td align="center">Dark mode</td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="25%"><img src="docs/screenshots/phone.png" alt="The calendar on a phone"></td>
+    <td width="25%"><img src="docs/screenshots/phone-one-person.png" alt="One person's days on a phone"></td>
+    <td width="50%"><img src="docs/screenshots/home.png" alt="The start page: name your plan and create a calendar"></td>
+  </tr>
+  <tr>
+    <td align="center">On a phone</td>
+    <td align="center">One person, on a phone</td>
+    <td align="center">Starting a calendar</td>
+  </tr>
+</table>
+
+The people and plans in the screenshots are made up.
+
+## How it's built
+
+- `backend/`: a FastAPI + SQLite API (`DB_PATH` sets the database file).
+  Live updates use server-sent events.
+- `frontend/`: a React + Vite + Tailwind UI, served under `/wenfree/`. In
   production it's a static build behind unprivileged nginx, which also
-  proxies `/wenfree/api` to the backend; in development the Vite dev server
+  proxies `/wenfree/api` to the backend. In development the Vite dev server
   does the proxying.
-- `docs/`: the original implementation plan.
+- `k8s/`: a Kustomize template for deploying it (see [Deploying](#deploying)).
+- `docs/`: the original implementation plan, and the screenshots above.
 
 ## Running locally
 
