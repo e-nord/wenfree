@@ -17,6 +17,10 @@ interface CalendarGridProps {
     totalParticipants: number;
     canEdit: boolean;
     onSetDay: (key: string, available: boolean) => void;
+    /** Showing one person's days: availabilityMap holds only theirs. */
+    focusName?: string | null;
+    /** Extra controls under the month header (person picker, banner). */
+    toolbar?: React.ReactNode;
 }
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -31,6 +35,8 @@ export default function CalendarGrid({
     totalParticipants,
     canEdit,
     onSetDay,
+    focusName = null,
+    toolbar,
 }: CalendarGridProps) {
     const todayKey = toKey(new Date());
     const monthStart = startOfMonth(month);
@@ -158,6 +164,8 @@ export default function CalendarGrid({
                 </button>
             </div>
 
+            {toolbar && <div className="mb-3 space-y-2 sm:mb-4">{toolbar}</div>}
+
             <div aria-hidden="true" className="mb-1.5 grid grid-cols-7 gap-1 sm:gap-1.5">
                 {WEEKDAYS.map((d, i) => (
                     <div key={i} className="text-center text-xs font-semibold text-muted">
@@ -188,6 +196,7 @@ export default function CalendarGrid({
                             editable={isEditable(key)}
                             freeCount={availabilityMap[key]?.length ?? 0}
                             totalParticipants={totalParticipants}
+                            focusName={focusName}
                             tabIndex={key === tabKey ? 0 : -1}
                             onPointerDown={handlePointerDown}
                             onPointerEnter={handlePointerEnter}

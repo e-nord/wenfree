@@ -15,7 +15,7 @@ import {
 } from '../auth/keys';
 import type { EventKeys } from '../auth/keys';
 import CalendarGrid from '../components/CalendarGrid';
-import ParticipantList from '../components/ParticipantList';
+import PeopleCard, { FocusBanner } from '../components/PeopleCard';
 import HeatmapLegend from '../components/HeatmapLegend';
 import DayDetail from '../components/DayDetail';
 import BestDays from '../components/BestDays';
@@ -83,6 +83,8 @@ export default function EventView({ publicId }: { publicId: string }) {
 
     const [month, setMonth] = useState(() => startOfMonth(new Date()));
     const [activeKey, setActiveKey] = useState<string | null>(null);
+    // Show only this person's days on the calendar (null: everyone).
+    const [focusId, setFocusId] = useState<string | null>(null);
 
     const [showAdminSave, setShowAdminSave] = useState(
         () => Boolean((location.state as { created?: boolean } | null)?.created) && Boolean(keys.owner)
@@ -420,6 +422,16 @@ export default function EventView({ publicId }: { publicId: string }) {
         return () => window.removeEventListener('beforeunload', onBeforeUnload);
     }, [hasChanges]);
 
+    const focusPerson = state?.participants.find(p => p.id === focusId) ?? null;
+    const calendarMap = useMemo(() => {
+        if (!focusPerson) return availabilityMap;
+        const map: Record<string, string[]> = {};
+        Object.entries(availabilityMap).forEach(([key, ids]) => {
+            if (ids.includes(focusPerson.id)) map[key] = [focusPerson.id];
+        });
+        return map;
+    }, [availabilityMap, focusPerson]);
+
     const pickDay = useCallback((key: string) => {
         setActiveKey(key);
         setMonth(startOfMonth(fromKey(key)));
@@ -438,6 +450,8 @@ export default function EventView({ publicId }: { publicId: string }) {
     const staleShare = !shareUrl && Boolean(keys.share);
     const ownerUrl = keys.owner ? ownerLink(origin, publicId, keys.owner) : null;
     const canJoin = !joined && (isOwner || (isViewer && !state.joins_locked));
+    // Looking at someone else's days is read-only; your own picks stay editable.
+    const editingHere = joined && (!focusPerson || focusPerson.id === participantId);
     const showBar = joined && (hasChanges || justSaved || isSaving);
 
     return (
@@ -541,24 +555,45 @@ export default function EventView({ publicId }: { publicId: string }) {
                     </div>
                 )}
 
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_auto_auto_1fr] lg:gap-6">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_auto_1fr] lg:gap-6">
                     <div className="lg:col-start-2 lg:row-start-1">
                         <BestDays days={bestDays} totalParticipants={total} activeKey={activeKey} onPick={pickDay} />
                     </div>
 
-                    <div className="space-y-3 lg:col-start-1 lg:row-span-4 lg:row-start-1">
+                    <div className="space-y-3 lg:col-start-1 lg:row-span-3 lg:row-start-1">
+                        <PeopleCard
+                            participants={state.participants}
+                            dayCounts={dayCounts}
+                            focusId={focusId}
+                            myId={joined ? participantId : null}
+                            onFocus={setFocusId}
+                        />
                         <CalendarGrid
                             month={month}
                             onMonthChange={setMonth}
                             activeKey={activeKey}
                             onActivate={setActiveKey}
-                            mySelections={joined ? mySelections : new Set()}
-                            availabilityMap={availabilityMap}
+                            mySelections={editingHere ? mySelections : new Set()}
+                            availabilityMap={calendarMap}
                             totalParticipants={total}
-                            canEdit={joined}
+                            canEdit={editingHere}
                             onSetDay={setDay}
+                            focusName={focusPerson ? focusPerson.display_name : null}
+                            toolbar={focusPerson ? (
+                                <FocusBanner
+                                    person={focusPerson}
+                                    myId={joined ? participantId : null}
+                                    count={dayCounts[focusPerson.id] ?? 0}
+                                    onClear={() => setFocusId(null)}
+                                    onManage={isOwner ? setManaging : undefined}
+                                />
+                            ) : undefined}
                         />
-                        <HeatmapLegend totalParticipants={total} showMine={joined} />
+                        <HeatmapLegend
+                            totalParticipants={total}
+                            showMine={editingHere}
+                            focusLabel={!focusPerson ? null : focusPerson.id === participantId ? "You're free" : `${focusPerson.display_name} is free`}
+                        />
                     </div>
 
                     <div className="lg:col-start-2 lg:row-start-2">
@@ -573,16 +608,7 @@ export default function EventView({ publicId }: { publicId: string }) {
                         />
                     </div>
 
-                    <div className="lg:col-start-2 lg:row-start-3">
-                        <ParticipantList
-                            participants={state.participants}
-                            dayCounts={dayCounts}
-                            myId={joined ? participantId : null}
-                            onManage={isOwner ? setManaging : undefined}
-                        />
-                    </div>
-
-                    <div className="space-y-4 lg:col-start-2 lg:row-start-4 lg:space-y-6">
+                    <div className="space-y-4 lg:col-start-2 lg:row-start-3 lg:space-y-6">
                         <ShareCard
                             title={state.name}
                             shareUrl={shareUrl}

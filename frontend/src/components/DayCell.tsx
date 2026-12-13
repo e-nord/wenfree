@@ -14,6 +14,8 @@ interface DayCellProps {
     editable: boolean;
     freeCount: number;
     totalParticipants: number;
+    /** One person's days only: fill the days they're free, no counts. */
+    focusName: string | null;
     tabIndex: number;
     onPointerDown: (e: React.PointerEvent, key: string) => void;
     onPointerEnter: (e: React.PointerEvent, key: string) => void;
@@ -32,18 +34,21 @@ function DayCell({
     editable,
     freeCount,
     totalParticipants,
+    focusName,
     tabIndex,
     onPointerDown,
     onPointerEnter,
     onClick,
     onFocus,
 }: DayCellProps) {
-    const level = heatLevel(freeCount, totalParticipants);
+    const focused = focusName !== null;
+    const level = focused ? (freeCount > 0 ? '4' : '0') : heatLevel(freeCount, totalParticipants);
     const everyone = level === 'full';
 
     const parts = [format(date, 'EEEE, MMMM d')];
     if (isToday) parts.push('today');
-    parts.push(totalParticipants > 0 ? `${freeCount} of ${totalParticipants} free` : 'no one has joined yet');
+    if (focused) parts.push(freeCount > 0 ? `${focusName} is free` : `${focusName} hasn't marked this day`);
+    else parts.push(totalParticipants > 0 ? `${freeCount} of ${totalParticipants} free` : 'no one has joined yet');
     if (everyone) parts.push('everyone is free');
     if (isSelectedByMe) parts.push("you're free");
     if (isPast) parts.push('past');
@@ -81,7 +86,7 @@ function DayCell({
                 {format(date, 'd')}
             </span>
 
-            {freeCount > 0 && totalParticipants > 0 && (
+            {!focused && freeCount > 0 && totalParticipants > 0 && (
                 <span aria-hidden="true" className="flex w-full items-center gap-1">
                     {everyone && <Star size={12} className="shrink-0 fill-current" />}
                     <span className="text-[11px] font-semibold leading-none tabular-nums sm:text-xs">

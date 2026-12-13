@@ -3,11 +3,21 @@ import { Check, Star } from 'lucide-react';
 interface HeatmapLegendProps {
     totalParticipants: number;
     showMine: boolean;
+    /** Showing one person's days: a single swatch with this label instead of the ramp. */
+    focusLabel?: string | null;
 }
 
 const STEPS = ['0', '1', '2', '3', '4'] as const;
 
-export default function HeatmapLegend({ totalParticipants, showMine }: HeatmapLegendProps) {
+export default function HeatmapLegend({ totalParticipants, showMine, focusLabel = null }: HeatmapLegendProps) {
+    if (focusLabel) {
+        return (
+            <div className="flex items-center gap-1.5 px-1 text-xs text-muted">
+                <span aria-hidden="true" data-level="4" className="heat h-3.5 w-4 rounded-[4px]" />
+                <span>{focusLabel}</span>
+            </div>
+        );
+    }
     return (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-1 text-xs text-muted">
             <div className="flex items-center gap-2">
