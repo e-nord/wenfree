@@ -657,13 +657,19 @@ export default function EventView({ publicId }: { publicId: string }) {
             </Dialog>
 
             {showBar && (
-                <div className="anim-rise fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
+                <div
+                    className={clsx(
+                        'anim-rise fixed inset-x-0 bottom-0 z-30 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur transition-colors',
+                        hasChanges ? 'border-accent bg-accent-soft/95' : 'border-line bg-surface/95'
+                    )}
+                >
                     <div className="mx-auto flex max-w-6xl items-center gap-3" role="status" aria-live="polite">
                         <p className="min-w-0 flex-1 text-sm">
                             {saveError ? (
                                 <span className="text-danger">{saveError}</span>
                             ) : hasChanges ? (
                                 <>
+                                    <span aria-hidden="true" className="anim-pulse mr-2 inline-block h-2 w-2 rounded-full bg-accent align-middle" />
                                     <span className="font-semibold">{changeCount} unsaved {changeCount === 1 ? 'change' : 'changes'}</span>
                                     <span className="hidden text-muted sm:inline">. Others see them once you save.</span>
                                 </>
@@ -677,7 +683,7 @@ export default function EventView({ publicId }: { publicId: string }) {
                                     type="button"
                                     onClick={handleUndo}
                                     disabled={isSaving}
-                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-muted hover:bg-surface-2 disabled:opacity-50"
+                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-muted hover:bg-accent/10 disabled:opacity-50"
                                 >
                                     <RotateCcw size={16} aria-hidden="true" />
                                     Undo
@@ -686,7 +692,7 @@ export default function EventView({ publicId }: { publicId: string }) {
                                     type="button"
                                     onClick={handleSave}
                                     disabled={isSaving}
-                                    className="inline-flex min-h-11 items-center gap-2 rounded-full bg-ink px-5 text-sm font-semibold text-paper hover:opacity-90 disabled:opacity-70"
+                                    className="inline-flex min-h-11 items-center gap-2 rounded-full bg-accent px-5 text-sm font-semibold text-accent-ink hover:opacity-90 disabled:opacity-70"
                                 >
                                     {isSaving && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
                                     {isSaving ? 'Saving' : 'Save'}
