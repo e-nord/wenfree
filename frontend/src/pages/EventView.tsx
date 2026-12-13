@@ -19,7 +19,6 @@ import ParticipantList from '../components/ParticipantList';
 import HeatmapLegend from '../components/HeatmapLegend';
 import DayDetail from '../components/DayDetail';
 import BestDays from '../components/BestDays';
-import ShareButton from '../components/ShareButton';
 import ShareCard from '../components/ShareCard';
 import PersonalLinkCard from '../components/PersonalLinkCard';
 import OwnerPanel from '../components/OwnerPanel';
@@ -445,11 +444,6 @@ export default function EventView({ publicId }: { publicId: string }) {
         <div className={clsx('min-h-dvh', showBar ? 'pb-32' : 'pb-12')}>
             <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
                 <Wordmark />
-                {shareUrl && (
-                    <div className="hidden sm:block">
-                        <ShareButton url={shareUrl} title={state.name} emphasis={joined ? 'primary' : 'secondary'} />
-                    </div>
-                )}
             </header>
 
             <main className="mx-auto max-w-6xl px-4 sm:px-6">
@@ -473,11 +467,6 @@ export default function EventView({ publicId }: { publicId: string }) {
                         </span>
                         {isOwner && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">Organizer</span>}
                     </div>
-                    {shareUrl && (
-                        <div className="mt-4 sm:hidden">
-                            <ShareButton url={shareUrl} title={state.name} variant="wide" emphasis={joined ? 'primary' : 'secondary'} />
-                        </div>
-                    )}
                 </div>
 
                 {notice && (
