@@ -1,7 +1,7 @@
 # Pinned for reproducible, scannable builds. To update: bump the top three,
 # reinstall in a clean python:3.13-alpine container, and re-pin from pip freeze.
-fastapi==0.168.0
-uvicorn[standard]==0.56.0
+fastapi==0.168.1
+uvicorn[standard]==0.58.0
 pydantic==2.14.4
 annotated-doc==0.0.7
 annotated-types==0.8.0
@@ -13,7 +13,7 @@ idna==3.22
 opentelemetry-api==1.46.1
 pydantic_core==2.50.5
 python-dotenv==1.2.4
-PyYAML==6.0.4
+PyYAML==6.0.5
 starlette==1.10.0
 typing-inspection==0.4.5
 typing_extensions==4.16.0
